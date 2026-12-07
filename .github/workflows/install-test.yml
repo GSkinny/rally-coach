@@ -1,0 +1,123 @@
+# Installs the released Rally Coach setup on a clean Windows machine in
+# English and Polish, starts Rally Coach and takes pictures of the
+# installer and the app window. Uses only the setup file of a release.
+# Free on a public repository with GitHub's standard runners.
+name: Windows install test
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag to test (empty = the newest release)"
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+jobs:
+  install:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        lang: [en, pl]
+    steps:
+      - name: Get the setup file
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event.release.tag_name || inputs.tag }}
+        run: |
+          New-Item -ItemType Directory -Force setup, shots | Out-Null
+          if ($env:TAG) {
+            gh release download $env:TAG --repo $env:GITHUB_REPOSITORY --pattern "*.exe" --dir setup
+          } else {
+            gh release download --repo $env:GITHUB_REPOSITORY --pattern "*.exe" --dir setup
+          }
+          Get-ChildItem setup | Format-Table Name, Length
+
+      - name: Pictures of the installer
+        shell: pwsh
+        run: |
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          function Shot($name) {
+            $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+            $bmp = New-Object System.Drawing.Bitmap $b.Width, $b.Height
+            $g = [System.Drawing.Graphics]::FromImage($bmp)
+            $g.CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size)
+            $bmp.Save("shots\$name.png"); $g.Dispose(); $bmp.Dispose()
+          }
+          $exe = (Get-ChildItem setup\*.exe | Select-Object -First 1).FullName
+          foreach ($page in @("", "/PAGE=1")) {
+            $args = @("/LANG=${{ matrix.lang }}")
+            if ($page) { $args += $page }
+            $p = Start-Process $exe -ArgumentList $args -PassThru
+            Start-Sleep -Seconds 6
+            Shot ("installer-${{ matrix.lang }}" + ($page -replace '[/=]', '-'))
+            Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue
+            Start-Sleep -Seconds 1
+          }
+
+      - name: Install without a window
+        # /SILENT exists from setup 1.0.1 on; older setups would wait here
+        timeout-minutes: 10
+        shell: pwsh
+        run: |
+          $exe = (Get-ChildItem setup\*.exe | Select-Object -First 1).FullName
+          $p = Start-Process $exe -ArgumentList "/SILENT", "/LANG=${{ matrix.lang }}" -Wait -PassThru
+          "installer exit code: $($p.ExitCode)"
+          if ($p.ExitCode -ne 0) { throw "install failed with code $($p.ExitCode)" }
+          $dir = "$env:LOCALAPPDATA\Programs\Rally Coach"
+          foreach ($f in @("Rally Coach.exe", "python\pythonw.exe")) {
+            if (-not (Test-Path "$dir\$f")) { throw "missing after install: $f" }
+          }
+          "installed in $dir"
+
+      - name: Start Rally Coach and take pictures
+        shell: pwsh
+        run: |
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          function Shot($name) {
+            $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+            $bmp = New-Object System.Drawing.Bitmap $b.Width, $b.Height
+            $g = [System.Drawing.Graphics]::FromImage($bmp)
+            $g.CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size)
+            $bmp.Save("shots\$name.png"); $g.Dispose(); $bmp.Dispose()
+          }
+          $dir = "$env:LOCALAPPDATA\Programs\Rally Coach"
+          Start-Process "$dir\Rally Coach.exe" -WorkingDirectory $dir
+          $ok = $false
+          for ($i = 0; $i -lt 60; $i++) {
+            Start-Sleep -Seconds 2
+            try {
+              $r = Invoke-WebRequest "http://localhost:8377/" -UseBasicParsing -TimeoutSec 3
+              if ($r.StatusCode -eq 200) { $ok = $true; break }
+            } catch {}
+          }
+          Start-Sleep -Seconds 12
+          Shot "app-${{ matrix.lang }}"
+          $screen = [System.Windows.Forms.Screen]::PrimaryScreen
+          "screen: $($screen.Bounds.Width)x$($screen.Bounds.Height)"
+          Start-Process "$dir\python\pythonw.exe" -ArgumentList "-m", "rxcoach", "quit" -WorkingDirectory $dir -Wait
+          if (-not $ok) { throw "Rally Coach's pages did not answer within 2 minutes" }
+
+      - name: Collect the log
+        if: always()
+        shell: pwsh
+        run: |
+          $data = Join-Path ([Environment]::GetFolderPath("MyDocuments")) "Rally Coach"
+          foreach ($f in @("recorder.log", "freeze.txt", "crash.txt")) {
+            if (Test-Path "$data\$f") { Copy-Item "$data\$f" "shots\${{ matrix.lang }}-$f" }
+          }
+
+      - name: Keep the pictures
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: install-test-${{ matrix.lang }}
+          path: shots
+          retention-days: 14
