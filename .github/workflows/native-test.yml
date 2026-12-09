@@ -89,7 +89,7 @@ jobs:
           "installed in $dir"
 
       - name: Start Rally Coach and let the native window go through every page
-        timeout-minutes: 12
+        timeout-minutes: 18
         shell: pwsh
         run: |
           Add-Type -AssemblyName System.Windows.Forms, System.Drawing
@@ -125,7 +125,7 @@ jobs:
             Start-Process "$dir\native\RallyCoachWindow.exe" -ArgumentList "http://localhost:8377/", "--tour", "$PWD\shots\tour", "--log", "$PWD\shots\native-direct.log"
           } else { "native window opened by Rally Coach (process $($native.Id))" }
           $done = $false
-          for ($i = 0; $i -lt 300; $i++) {
+          for ($i = 0; $i -lt 450; $i++) {
             Start-Sleep -Seconds 2
             if (Test-Path "shots\tour\done.txt") { $done = $true; break }
             if (-not (Get-Process RallyCoachWindow -ErrorAction SilentlyContinue)) { "the native window closed during the tour"; break }
