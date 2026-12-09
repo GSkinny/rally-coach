@@ -150,6 +150,11 @@ jobs:
           foreach ($f in @("recorder.log", "native window.log", "own window.log", "freeze.txt", "crash.txt")) {
             if (Test-Path "$data\$f") { Copy-Item "$data\$f" "shots\$f" }
           }
+          if (Test-Path "$data\native window.log") {
+            "----- native window.log: faults (none listed is right)"
+            Select-String -Path "$data\native window.log" -Pattern "page [a-z]+: |fold |stages |Exception|could not" | ForEach-Object { $_.Line }
+            "-----"
+          }
 
       - name: Keep the pictures
         if: always()
