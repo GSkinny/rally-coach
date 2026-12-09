@@ -154,6 +154,10 @@ jobs:
           }
           $data = "$env:RUNNER_TEMP\rcdata"
           Expand-Archive "test-builds\demo-data.zip" -DestinationPath $data -Force
+          # This test checks the classic (Edge) window: the demo data has the
+          # native window switched on for the native test, so switch it off.
+          python -c "import json,sys; p=sys.argv[1]; d=json.load(open(p,encoding='utf-8')); d.setdefault('web',{})['native_window']=False; json.dump(d,open(p,'w',encoding='utf-8'),ensure_ascii=False,indent=1)" "$data\config.json"
+          "check: demo data set to the classic window"
           $env:RXCOACH_DATA = $data
           $dir = "$env:LOCALAPPDATA\Programs\Rally Coach"
           Start-Process "$dir\Rally Coach.exe" -WorkingDirectory $dir
