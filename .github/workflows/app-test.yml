@@ -1,0 +1,204 @@
+# Test of the Rally Coach 1.1.x test builds (the Edge window, no native
+# window) on a clean Windows machine: installs the newest setup from
+# test-builds-1x/, starts Rally Coach with made-up runs (no game, no real
+# runs), checks that every page and its data answer without an error, and
+# saves a picture of each page. Uses only the setup file and the made-up
+# data; runs only on the test branch. Free on a public repository with
+# GitHub's standard runners.
+name: App test (1.1.x)
+
+on:
+  push:
+    branches: [claude/project-thread-hmfhsk]
+    paths:
+      - "test-builds-1x/**"
+      - ".github/workflows/app-test.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  pages:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        screen: ["1920x1080", "1366x768"]
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Screen size
+        shell: pwsh
+        run: |
+          Add-Type -AssemblyName System.Windows.Forms
+          Add-Type @"
+          using System; using System.Runtime.InteropServices;
+          public class Disp {
+            [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Ansi)]
+            public struct DEVMODE {
+              [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)] public string dmDeviceName;
+              public short dmSpecVersion, dmDriverVersion, dmSize, dmDriverExtra; public int dmFields;
+              public int dmPositionX, dmPositionY, dmDisplayOrientation, dmDisplayFixedOutput;
+              public short dmColor, dmDuplex, dmYResolution, dmTTOption, dmCollate;
+              [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)] public string dmFormName;
+              public short dmLogPixels; public int dmBitsPerPel, dmPelsWidth, dmPelsHeight, dmDisplayFlags, dmDisplayFrequency;
+              public int dmICMMethod, dmICMIntent, dmMediaType, dmDitherType, dmReserved1, dmReserved2, dmPanningWidth, dmPanningHeight;
+            }
+            [DllImport("user32.dll")] public static extern bool EnumDisplaySettings(string dev, int mode, ref DEVMODE dm);
+            [DllImport("user32.dll")] public static extern int ChangeDisplaySettings(ref DEVMODE dm, int flags);
+            public static int Set(int w, int h) {
+              var dm = new DEVMODE(); dm.dmSize = (short)Marshal.SizeOf(typeof(DEVMODE));
+              if (!EnumDisplaySettings(null, -1, ref dm)) return -100;
+              dm.dmPelsWidth = w; dm.dmPelsHeight = h; dm.dmFields = 0x80000 | 0x100000;
+              return ChangeDisplaySettings(ref dm, 0);
+            }
+          }
+          "@
+          $w, $h = "${{ matrix.screen }}".Split("x") | ForEach-Object { [int]$_ }
+          "change: " + [Disp]::Set($w, $h)
+          Start-Sleep -Seconds 2
+          "screen: " + [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+
+      - name: Install the test setup without a window
+        timeout-minutes: 10
+        shell: pwsh
+        run: |
+          $exe = (Get-ChildItem "test-builds-1x\*.exe" | Sort-Object LastWriteTime | Select-Object -Last 1).FullName
+          "setup: $exe"
+          $p = Start-Process $exe -ArgumentList "/SILENT", "/LANG=en" -Wait -PassThru
+          "installer exit code: $($p.ExitCode)"
+          if ($p.ExitCode -ne 0) { throw "install failed with code $($p.ExitCode)" }
+          $dir = "$env:LOCALAPPDATA\Programs\Rally Coach"
+          foreach ($f in @("Rally Coach.exe", "python\pythonw.exe")) {
+            if (-not (Test-Path "$dir\$f")) { throw "missing after install: $f" }
+          }
+          "check: installed in $dir"
+
+      - name: Page checker (Playwright on the Edge that Windows has)
+        shell: pwsh
+        run: |
+          python -m pip install --quiet playwright
+          Set-Content -Path "$env:RUNNER_TEMP\pages.py" -Encoding utf8 -Value @'
+          import json, os, sys, time, urllib.request
+          from playwright.sync_api import sync_playwright
+          base = "http://localhost:8377"
+          out = sys.argv[1]
+          os.makedirs(out, exist_ok=True)
+          w, h = (int(x) for x in sys.argv[2].split("x"))
+          problems = []
+          apis = ["/api/status", "/api/home", "/api/drive", "/api/coach", "/api/runs", "/api/stages",
+                  "/api/sessions", "/api/achievements", "/api/progress", "/api/settings", "/api/health",
+                  "/api/run/1", "/api/game", "/api/hudlayout", "/api/update", "/api/pccheck"]
+          for a in apis:
+              try:
+                  with urllib.request.urlopen(base + a, timeout=20) as r:
+                      json.load(r)
+                      print("check: %s answers %d" % (a, r.status))
+              except Exception as e:
+                  problems.append("%s: %s" % (a, e)); print("check: %s FAILED: %s" % (a, e))
+          pages = ["home", "drive", "coach", "runs", "sessions", "stages", "badges", "run/1", "cars", "videos",
+                   "hudedit", "settings/general", "settings/recording", "settings/game", "settings/sounds",
+                   "settings/dash", "settings/stream", "settings/wheel", "settings/maps", "settings/maintenance",
+                   "settings/help", "wheel", "wheeltests", "health", "tools", "saves"]
+          with sync_playwright() as p:
+              b = p.chromium.launch(channel="msedge")
+              pg = b.new_page(viewport={"width": min(w, 1600), "height": min(h, 1000) - 80})
+              errs, notes = [], []
+              pg.on("pageerror", lambda e: errs.append("script error: %s" % e))
+              pg.on("console", lambda m: notes.append(m.text) if m.type == "error" else None)
+              pg.goto(base + "/#home", wait_until="networkidle")
+              for r in pages:
+                  errs.clear(); notes.clear()
+                  pg.evaluate("r => { location.hash = r }", r)
+                  time.sleep(3.5)
+                  body = pg.inner_text("body")
+                  bad = [x for x in ("could not be shown", "Something went wrong", "is not answering") if x in body]
+                  name = r.replace("/", " ")
+                  pg.screenshot(path=os.path.join(out, name + ".png"))
+                  if r == "run/1":
+                      pg.evaluate("window.__showRunTab && window.__showRunTab('3d')")
+                      time.sleep(5)
+                      pg.screenshot(path=os.path.join(out, "run 1 3d.png"))
+                  if bad or errs:
+                      problems.append(r + ": " + "; ".join(bad + errs[:3]))
+                      print("check: page %s PROBLEM: %s" % (r, "; ".join(bad + errs[:5])))
+                  else:
+                      print("check: page %s shown, no error" % r)
+                  for n in notes[:3]:
+                      print("   note: console said: %s" % n[:200])
+              b.close()
+          print("check: %d problem(s)" % len(problems))
+          sys.exit(1 if problems else 0)
+          '@
+          "page checker ready"
+
+      - name: Start Rally Coach, check its window and every page
+        timeout-minutes: 12
+        shell: pwsh
+        run: |
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          New-Item -ItemType Directory -Force shots | Out-Null
+          function Shot($name) {
+            $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+            $bmp = New-Object System.Drawing.Bitmap $b.Width, $b.Height
+            $g = [System.Drawing.Graphics]::FromImage($bmp)
+            $g.CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size)
+            $bmp.Save("shots\$name.png"); $g.Dispose(); $bmp.Dispose()
+          }
+          $data = "$env:RUNNER_TEMP\rcdata"
+          Expand-Archive "test-builds\demo-data.zip" -DestinationPath $data -Force
+          $env:RXCOACH_DATA = $data
+          $dir = "$env:LOCALAPPDATA\Programs\Rally Coach"
+          Start-Process "$dir\Rally Coach.exe" -WorkingDirectory $dir
+          $ok = $false
+          for ($i = 0; $i -lt 60; $i++) {
+            Start-Sleep -Seconds 2
+            try {
+              $r = Invoke-WebRequest "http://localhost:8377/api/status" -UseBasicParsing -TimeoutSec 3
+              if ($r.StatusCode -eq 200) { $ok = $true; break }
+            } catch {}
+          }
+          if (-not $ok) { Shot "no-answer"; throw "Rally Coach's pages did not answer within 2 minutes" }
+          $st = Invoke-RestMethod "http://localhost:8377/api/status"
+          "check: Rally Coach answers, version $($st.version)"
+          $win = $null
+          for ($i = 0; $i -lt 30 -and -not $win; $i++) {
+            Start-Sleep -Seconds 1
+            $win = Get-Process msedge -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowTitle -like "Rally Coach*" } | Select-Object -First 1
+          }
+          Start-Sleep -Seconds 4
+          Shot "screen-at-start"
+          "check: Rally Coach opened its window by itself: $([bool]$win)"
+          python "$env:RUNNER_TEMP\pages.py" "$PWD\shots\pages" "${{ matrix.screen }}"
+          $pagesOk = $LASTEXITCODE -eq 0
+          Shot "screen-at-end"
+          # Quit from the tray must close Rally Coach and its window
+          Start-Process "$dir\python\pythonw.exe" -ArgumentList "-m", "rxcoach", "quit" -WorkingDirectory $dir -Wait
+          Start-Sleep -Seconds 6
+          $left = Get-Process msedge -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowTitle -like "Rally Coach*" }
+          $still = $true
+          try { Invoke-WebRequest "http://localhost:8377/api/status" -UseBasicParsing -TimeoutSec 3 | Out-Null } catch { $still = $false }
+          "check: after Quit the window is still open: $([bool]$left), the pages still answer: $still (both False is right)"
+          if (-not $pagesOk) { throw "a page or its data had a problem (see the check lines)" }
+          if (-not $win) { throw "Rally Coach did not open its window" }
+
+      - name: Collect the logs
+        if: always()
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force shots | Out-Null
+          $data = "$env:RUNNER_TEMP\rcdata"
+          foreach ($f in @("recorder.log", "own window.log", "freeze.txt", "crash.txt")) {
+            if (Test-Path "$data\$f") { Copy-Item "$data\$f" "shots\$f" }
+          }
+          if (Test-Path "$data\recorder.log") { "----- recorder.log, last lines"; Get-Content "$data\recorder.log" -Tail 40 }
+
+      - name: Keep the pictures
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: app-test-${{ matrix.screen }}
+          path: shots
+          retention-days: 7
