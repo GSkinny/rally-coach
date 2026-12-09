@@ -103,6 +103,8 @@ jobs:
           }
           $data = "$env:RUNNER_TEMP\rcdata"
           Expand-Archive "test-builds\demo-data.zip" -DestinationPath $data -Force
+          # the made-up liveries of the test data (1.2.0-beta9: the Garage's car page shows them)
+          if (Test-Path "$data\_liveries") { python -c "import json,sys; p=sys.argv[1]; d=json.load(open(p,encoding='utf-8')); d.setdefault('launcher',{})['liveries_dir']=sys.argv[2]; json.dump(d,open(p,'w',encoding='utf-8'),ensure_ascii=False,indent=1)" "$data\config.json" "$data\_liveries"; "check: made-up liveries in $data\_liveries" }
           $env:RXCOACH_DATA = $data
           $env:RALLYCOACH_TOUR = "$PWD\shots\tour"
           $dir = "$env:LOCALAPPDATA\Programs\Rally Coach"

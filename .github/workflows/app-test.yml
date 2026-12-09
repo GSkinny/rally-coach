@@ -103,7 +103,7 @@ jobs:
                       print("check: %s answers %d" % (a, r.status))
               except Exception as e:
                   problems.append("%s: %s" % (a, e)); print("check: %s FAILED: %s" % (a, e))
-          pages = ["home", "drive", "coach", "runs", "sessions", "stages", "badges", "run/1", "cars", "videos",
+          pages = ["home", "drive", "coach", "runs", "sessions", "stages", "badges", "run/1", "cars", "car/HyundaiI20NRally2", "videos",
                    "hudedit", "settings/general", "settings/recording", "settings/game", "settings/sounds",
                    "settings/dash", "settings/stream", "settings/wheel", "settings/maps", "settings/maintenance",
                    "settings/help", "settings/driving", "wheel", "wheeltests", "health", "tools", "saves"]
@@ -156,7 +156,7 @@ jobs:
           Expand-Archive "test-builds\demo-data.zip" -DestinationPath $data -Force
           # This test checks the classic (Edge) window: the demo data has the
           # native window switched on for the native test, so switch it off.
-          python -c "import json,sys; p=sys.argv[1]; d=json.load(open(p,encoding='utf-8')); d.setdefault('web',{})['native_window']=False; json.dump(d,open(p,'w',encoding='utf-8'),ensure_ascii=False,indent=1)" "$data\config.json"
+          python -c "import json,sys; p=sys.argv[1]; d=json.load(open(p,encoding='utf-8')); d.setdefault('web',{})['native_window']=False; d.setdefault('launcher',{})['liveries_dir']=sys.argv[2]; json.dump(d,open(p,'w',encoding='utf-8'),ensure_ascii=False,indent=1)" "$data\config.json" "$data\_liveries"
           "check: demo data set to the classic window"
           $env:RXCOACH_DATA = $data
           $dir = "$env:LOCALAPPDATA\Programs\Rally Coach"
