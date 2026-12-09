@@ -158,7 +158,7 @@ jobs:
           if (Test-Path "$data\Videos") { New-Item -ItemType Directory -Force "C:\RCDEMO" | Out-Null; Copy-Item "$data\Videos" "C:\RCDEMO\Videos" -Recurse -Force; "check: made-up videos " + (Get-ChildItem "C:\RCDEMO\Videos").Count }
           # This test checks the classic (Edge) window: the demo data has the
           # native window switched on for the native test, so switch it off.
-          python -c "import json,sys; p=sys.argv[1]; d=json.load(open(p,encoding='utf-8')); d.setdefault('web',{})['native_window']=False; d.setdefault('launcher',{})['liveries_dir']=sys.argv[2]; json.dump(d,open(p,'w',encoding='utf-8'),ensure_ascii=False,indent=1)" "$data\config.json" "$data\_liveries"
+          python -c "import json,sys; p=sys.argv[1]; d=json.load(open(p,encoding='utf-8')); d.setdefault('web',{})['native_window']=False; d['settings_version']=max(3,d.get('settings_version',1)); d.setdefault('launcher',{})['liveries_dir']=sys.argv[2]; json.dump(d,open(p,'w',encoding='utf-8'),ensure_ascii=False,indent=1)" "$data\config.json" "$data\_liveries"
           "check: demo data set to the classic window"
           $env:RXCOACH_DATA = $data
           $dir = "$env:LOCALAPPDATA\Programs\Rally Coach"
