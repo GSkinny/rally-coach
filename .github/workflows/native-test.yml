@@ -1,0 +1,159 @@
+# Test of the native window (Rally Coach 1.2.0 test builds) on a clean
+# Windows machine: installs the test setup from test-builds/, starts Rally
+# Coach with made-up runs (no game, no real runs) and lets the window go
+# through every page by itself, saving a picture of each. Uses only the
+# setup file and the made-up data; runs only on the test branch.
+# Free on a public repository with GitHub's standard runners.
+name: Native window test
+
+on:
+  push:
+    branches: [claude/project-thread-hmfhsk]
+    paths:
+      - "test-builds/**"
+      - ".github/workflows/native-test.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  tour:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        screen: ["1920x1080", "1366x768"]
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Screen size
+        shell: pwsh
+        run: |
+          Add-Type -AssemblyName System.Windows.Forms
+          Add-Type @"
+          using System; using System.Runtime.InteropServices;
+          public class Disp {
+            [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Ansi)]
+            public struct DEVMODE {
+              [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)] public string dmDeviceName;
+              public short dmSpecVersion, dmDriverVersion, dmSize, dmDriverExtra; public int dmFields;
+              public int dmPositionX, dmPositionY, dmDisplayOrientation, dmDisplayFixedOutput;
+              public short dmColor, dmDuplex, dmYResolution, dmTTOption, dmCollate;
+              [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)] public string dmFormName;
+              public short dmLogPixels; public int dmBitsPerPel, dmPelsWidth, dmPelsHeight, dmDisplayFlags, dmDisplayFrequency;
+              public int dmICMMethod, dmICMIntent, dmMediaType, dmDitherType, dmReserved1, dmReserved2, dmPanningWidth, dmPanningHeight;
+            }
+            [DllImport("user32.dll")] public static extern bool EnumDisplaySettings(string dev, int mode, ref DEVMODE dm);
+            [DllImport("user32.dll")] public static extern int ChangeDisplaySettings(ref DEVMODE dm, int flags);
+            public static int Set(int w, int h) {
+              var dm = new DEVMODE(); dm.dmSize = (short)Marshal.SizeOf(typeof(DEVMODE));
+              if (!EnumDisplaySettings(null, -1, ref dm)) return -100;
+              dm.dmPelsWidth = w; dm.dmPelsHeight = h; dm.dmFields = 0x80000 | 0x100000;
+              return ChangeDisplaySettings(ref dm, 0);
+            }
+          }
+          "@
+          $w, $h = "${{ matrix.screen }}".Split("x") | ForEach-Object { [int]$_ }
+          "before: " + [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+          "change: " + [Disp]::Set($w, $h)
+          Start-Sleep -Seconds 2
+          "after: " + [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+
+      - name: WebView2 runtime
+        shell: pwsh
+        run: |
+          $k = "HKLM:\SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}"
+          $pv = (Get-ItemProperty $k -ErrorAction SilentlyContinue).pv
+          if ($pv) { "WebView2 runtime $pv is there" } else {
+            "no WebView2 runtime: installing it"
+            Invoke-WebRequest "https://go.microsoft.com/fwlink/p/?LinkId=2124703" -OutFile "$env:RUNNER_TEMP\wv2.exe"
+            Start-Process "$env:RUNNER_TEMP\wv2.exe" -ArgumentList "/silent", "/install" -Wait
+            "now: " + (Get-ItemProperty $k -ErrorAction SilentlyContinue).pv
+          }
+
+      - name: Install the test setup without a window
+        timeout-minutes: 10
+        shell: pwsh
+        run: |
+          $exe = (Get-ChildItem "test-builds\*.exe" | Sort-Object LastWriteTime | Select-Object -Last 1).FullName
+          "setup: $exe"
+          $p = Start-Process $exe -ArgumentList "/SILENT", "/LANG=en" -Wait -PassThru
+          "installer exit code: $($p.ExitCode)"
+          if ($p.ExitCode -ne 0) { throw "install failed with code $($p.ExitCode)" }
+          $dir = "$env:LOCALAPPDATA\Programs\Rally Coach"
+          foreach ($f in @("Rally Coach.exe", "python\pythonw.exe", "native\RallyCoachWindow.exe", "native\WebView2Loader.dll")) {
+            if (-not (Test-Path "$dir\$f")) { throw "missing after install: $f" }
+          }
+          "installed in $dir"
+
+      - name: Start Rally Coach and let the native window go through every page
+        timeout-minutes: 12
+        shell: pwsh
+        run: |
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          New-Item -ItemType Directory -Force shots | Out-Null
+          function Shot($name) {
+            $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+            $bmp = New-Object System.Drawing.Bitmap $b.Width, $b.Height
+            $g = [System.Drawing.Graphics]::FromImage($bmp)
+            $g.CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size)
+            $bmp.Save("shots\$name.png"); $g.Dispose(); $bmp.Dispose()
+          }
+          $data = "$env:RUNNER_TEMP\rcdata"
+          Expand-Archive "test-builds\demo-data.zip" -DestinationPath $data -Force
+          $env:RXCOACH_DATA = $data
+          $env:RALLYCOACH_TOUR = "$PWD\shots\tour"
+          $dir = "$env:LOCALAPPDATA\Programs\Rally Coach"
+          Start-Process "$dir\Rally Coach.exe" -WorkingDirectory $dir
+          $ok = $false
+          for ($i = 0; $i -lt 60; $i++) {
+            Start-Sleep -Seconds 2
+            try {
+              $r = Invoke-WebRequest "http://localhost:8377/api/status" -UseBasicParsing -TimeoutSec 3
+              if ($r.StatusCode -eq 200) { $ok = $true; break }
+            } catch {}
+          }
+          if (-not $ok) { Shot "no-answer"; throw "Rally Coach's pages did not answer within 2 minutes" }
+          "Rally Coach answers"
+          $native = $null
+          for ($i = 0; $i -lt 30 -and -not $native; $i++) { Start-Sleep -Seconds 1; $native = Get-Process RallyCoachWindow -ErrorAction SilentlyContinue }
+          Shot "screen-at-start"
+          if (-not $native) {
+            "Rally Coach did not open the native window by itself: starting it directly"
+            Start-Process "$dir\native\RallyCoachWindow.exe" -ArgumentList "http://localhost:8377/", "--tour", "$PWD\shots\tour", "--log", "$PWD\shots\native-direct.log"
+          } else { "native window opened by Rally Coach (process $($native.Id))" }
+          $done = $false
+          for ($i = 0; $i -lt 300; $i++) {
+            Start-Sleep -Seconds 2
+            if (Test-Path "shots\tour\done.txt") { $done = $true; break }
+            if (-not (Get-Process RallyCoachWindow -ErrorAction SilentlyContinue)) { "the native window closed during the tour"; break }
+          }
+          Shot "screen-at-end"
+          "tour finished: $done"
+          # Quit from the tray must close the native window too
+          Start-Process "$dir\python\pythonw.exe" -ArgumentList "-m", "rxcoach", "quit" -WorkingDirectory $dir -Wait
+          Start-Sleep -Seconds 5
+          $left = Get-Process RallyCoachWindow -ErrorAction SilentlyContinue
+          "native window still open after Quit: $([bool]$left)"
+          if ($left) { Stop-Process -Id $left.Id -Force }
+          if (-not $done) { throw "the tour did not finish" }
+
+      - name: Collect the logs
+        if: always()
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force shots | Out-Null
+          $data = "$env:RUNNER_TEMP\rcdata"
+          foreach ($f in @("recorder.log", "native window.log", "own window.log", "freeze.txt", "crash.txt")) {
+            if (Test-Path "$data\$f") { Copy-Item "$data\$f" "shots\$f" }
+          }
+
+      - name: Keep the pictures
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: native-test-${{ matrix.screen }}
+          path: shots
+          retention-days: 7
