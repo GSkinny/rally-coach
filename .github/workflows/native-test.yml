@@ -13,6 +13,10 @@ on:
       - "test-builds/**"
       - ".github/workflows/native-test.yml"
   workflow_dispatch:
+    inputs:
+      folder:
+        description: "Folder whose setup is tested (test-builds = newest beta, test-builds-120 = the 1.2.0 release candidate)"
+        default: "test-builds"
 
 permissions:
   contents: read
@@ -77,7 +81,8 @@ jobs:
         timeout-minutes: 10
         shell: pwsh
         run: |
-          $exe = (Get-ChildItem "test-builds\*.exe" | Sort-Object LastWriteTime | Select-Object -Last 1).FullName
+          $folder = "${{ inputs.folder }}"; if (-not $folder) { $folder = "test-builds" }
+          $exe = (Get-ChildItem "$folder\*.exe" | Sort-Object LastWriteTime | Select-Object -Last 1).FullName
           "setup: $exe"
           $p = Start-Process $exe -ArgumentList "/SILENT", "/LANG=en" -Wait -PassThru
           "installer exit code: $($p.ExitCode)"
