@@ -14,6 +14,10 @@ on:
       - "test-builds-1x/**"
       - ".github/workflows/app-test.yml"
   workflow_dispatch:
+    inputs:
+      folder:
+        description: "Folder whose setup is tested (test-builds holds the 1.2.0 betas, tested here in the classic window)"
+        default: "test-builds-1x"
 
 permissions:
   contents: read
@@ -65,7 +69,8 @@ jobs:
         timeout-minutes: 10
         shell: pwsh
         run: |
-          $exe = (Get-ChildItem "test-builds-1x\*.exe" | Sort-Object LastWriteTime | Select-Object -Last 1).FullName
+          $folder = "${{ inputs.folder }}"; if (-not $folder) { $folder = "test-builds-1x" }
+          $exe = (Get-ChildItem "$folder\*.exe" | Sort-Object Name | Select-Object -Last 1).FullName
           "setup: $exe"
           $p = Start-Process $exe -ArgumentList "/SILENT", "/LANG=en" -Wait -PassThru
           "installer exit code: $($p.ExitCode)"
@@ -101,7 +106,7 @@ jobs:
           pages = ["home", "drive", "coach", "runs", "sessions", "stages", "badges", "run/1", "cars", "videos",
                    "hudedit", "settings/general", "settings/recording", "settings/game", "settings/sounds",
                    "settings/dash", "settings/stream", "settings/wheel", "settings/maps", "settings/maintenance",
-                   "settings/help", "wheel", "wheeltests", "health", "tools", "saves"]
+                   "settings/help", "settings/driving", "wheel", "wheeltests", "health", "tools", "saves"]
           with sync_playwright() as p:
               b = p.chromium.launch(channel="msedge")
               pg = b.new_page(viewport={"width": min(w, 1600), "height": min(h, 1000) - 80})
