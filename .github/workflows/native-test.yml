@@ -132,6 +132,7 @@ jobs:
           }
           Shot "screen-at-end"
           "tour finished: $done"
+          if (Test-Path "shots\tour\tour.txt") { "----- tour notes"; Get-Content "shots\tour\tour.txt"; "-----" }
           # Quit from the tray must close the native window too
           Start-Process "$dir\python\pythonw.exe" -ArgumentList "-m", "rxcoach", "quit" -WorkingDirectory $dir -Wait
           Start-Sleep -Seconds 5
