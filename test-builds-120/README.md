@@ -1,2 +1,2 @@
-The 1.2.1 setup (compiled files only): 1.2.0 (release candidate 4) plus pictures kept inside their rounded cards, the game kept in front while it opens, the wheel guide on Gain 90, a Windows 11 style window frame with wider resize edges, and one size button in the title bar.
+The 1.2.1 setup (compiled files only): 1.2.0 (release candidate 4) plus pictures kept inside their rounded cards, the game kept in front while it opens, the wheel guide on Gain 90, a Windows 11 style window frame with wider resize edges, one size button in the title bar, the version next to the logo, and less memory (3D view pictures held once, two threads for the maths and file libraries).
 Actions > Native window test > Run workflow, folder test-builds-120.
