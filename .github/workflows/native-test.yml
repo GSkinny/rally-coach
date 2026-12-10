@@ -139,6 +139,8 @@ jobs:
           foreach ($e in $eng) { "process: Rally Coach.exe $($e.ProcessId), parent $($e.ParentProcessId), $($e.CommandLine)" }
           if ($win) { "process: RallyCoachWindow.exe $($win.Id), parent $((Get-CimInstance Win32_Process -Filter "ProcessId=$($win.Id)").ParentProcessId)" }
           "check: program runs under the window (one Task Manager entry): " + [bool]($win -and ($eng | Where-Object { $_.ParentProcessId -eq $win.Id }))
+          $ll = "$env:LOCALAPPDATA\Rally Coach\launcher.log"; if (Test-Path $ll) { "----- launcher.log"; Get-Content $ll -Tail 30; "-----" } else { "no launcher.log" }
+          foreach ($nl0 in @("$data\native window.log", "$env:LOCALAPPDATA\Rally Coach\native window.log")) { if (Test-Path $nl0) { "----- $nl0, host lines"; Select-String -Path $nl0 -Pattern "host|hand|request|ends|engine" | Select-Object -Last 20 | ForEach-Object { $_.Line }; "-----" } }
           $done = $false
           for ($i = 0; $i -lt 450; $i++) {
             Start-Sleep -Seconds 2
@@ -184,6 +186,7 @@ jobs:
           foreach ($f in @("recorder.log", "native window.log", "own window.log", "freeze.txt", "crash.txt")) {
             if (Test-Path "$data\$f") { Copy-Item "$data\$f" "shots\$f" }
           }
+          $ll = "$env:LOCALAPPDATA\Rally Coach\launcher.log"; if (Test-Path $ll) { Copy-Item $ll "shots\launcher.log" }
           if (Test-Path "$data\native window.log") {
             "----- native window.log: faults (none listed is right)"
             Select-String -Path "$data\native window.log" -Pattern "page [a-z]+: |fold |stages |Exception|could not" | ForEach-Object { $_.Line }
