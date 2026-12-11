@@ -17,6 +17,9 @@ on:
       folder:
         description: "Folder whose setup is tested (test-builds = newest beta, test-builds-120 = the 1.2.0 release candidate)"
         default: "test-builds"
+      small_screen:
+        description: "yes = also test the small 1366x768 screen (uses twice the test minutes)"
+        default: "no"
 
 permissions:
   contents: read
@@ -28,7 +31,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        screen: ["1920x1080", "1366x768"]
+        # One screen size per build keeps the test inside the free minutes
+        # of a private repository. The small screen is run by hand when a
+        # layout change needs it (input small_screen = yes).
+        screen: ${{ fromJSON(inputs.small_screen == 'yes' && '["1920x1080", "1366x768"]' || '["1920x1080"]') }}
     steps:
       - uses: actions/checkout@v4
 
