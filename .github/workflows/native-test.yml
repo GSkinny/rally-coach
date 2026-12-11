@@ -106,6 +106,13 @@ jobs:
             $g.CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size)
             $bmp.Save("shots\$name.png"); $g.Dispose(); $bmp.Dispose()
           }
+          # 1.3.0-beta14: the window runs inside Rally Coach.exe (--window); RallyCoachWindow.exe when that cannot start
+          function WinProc {
+            $all = @(Get-CimInstance Win32_Process -Filter "Name='Rally Coach.exe' or Name='RallyCoachWindow.exe'")
+            $c = $all | Where-Object { $_.CommandLine -match '--window' } | Select-Object -First 1
+            if (-not $c) { $c = $all | Where-Object { $_.Name -eq 'RallyCoachWindow.exe' } | Select-Object -First 1 }
+            if ($c) { Get-Process -Id $c.ProcessId -ErrorAction SilentlyContinue }
+          }
           $data = "$env:RUNNER_TEMP\rcdata"
           Expand-Archive "test-builds\demo-data.zip" -DestinationPath $data -Force
           # 1.2.0-beta10: made-up run videos; the runs point at C:\RCDEMO\Videos
@@ -127,25 +134,26 @@ jobs:
           if (-not $ok) { Shot "no-answer"; throw "Rally Coach's pages did not answer within 2 minutes" }
           "Rally Coach answers"
           $native = $null
-          for ($i = 0; $i -lt 30 -and -not $native; $i++) { Start-Sleep -Seconds 1; $native = Get-Process RallyCoachWindow -ErrorAction SilentlyContinue }
+          for ($i = 0; $i -lt 30 -and -not $native; $i++) { Start-Sleep -Seconds 1; $native = WinProc }
           Shot "screen-at-start"
           if (-not $native) {
             "Rally Coach did not open the native window by itself: starting it directly"
             Start-Process "$dir\native\RallyCoachWindow.exe" -ArgumentList "http://localhost:8377/", "--tour", "$PWD\shots\tour", "--log", "$PWD\shots\native-direct.log"
           } else { "native window opened by Rally Coach (process $($native.Id))" }
           # 1.3.0: one Task Manager entry: the program runs under the window
-          $win = Get-Process RallyCoachWindow -ErrorAction SilentlyContinue | Select-Object -First 1
-          $eng = @(Get-CimInstance Win32_Process -Filter "Name='Rally Coach.exe'")
+          $win = WinProc
+          $eng = @(Get-CimInstance Win32_Process -Filter "Name='Rally Coach.exe'" | Where-Object { $_.CommandLine -notmatch '--window' })
           foreach ($e in $eng) { "process: Rally Coach.exe $($e.ProcessId), parent $($e.ParentProcessId), $($e.CommandLine)" }
-          if ($win) { "process: RallyCoachWindow.exe $($win.Id), parent $((Get-CimInstance Win32_Process -Filter "ProcessId=$($win.Id)").ParentProcessId)" }
-          "check: program runs under the window (one Task Manager entry): " + [bool]($win -and ($eng | Where-Object { $_.ParentProcessId -eq $win.Id }))
+          if ($win) { "process: window $($win.ProcessName).exe $($win.Id), parent $((Get-CimInstance Win32_Process -Filter "ProcessId=$($win.Id)").ParentProcessId)" }
+          "check: program runs under the window: " + [bool]($win -and ($eng | Where-Object { $_.ParentProcessId -eq $win.Id }))
+          "check: window inside Rally Coach.exe (one Task Manager row): " + [bool]($win -and $win.ProcessName -eq 'Rally Coach')
           $ll = "$env:LOCALAPPDATA\Rally Coach\launcher.log"; if (Test-Path $ll) { "----- launcher.log"; Get-Content $ll -Tail 30; "-----" } else { "no launcher.log" }
           foreach ($nl0 in @("$data\native window.log", "$env:LOCALAPPDATA\Rally Coach\native window.log")) { if (Test-Path $nl0) { "----- $nl0, host lines"; Select-String -Path $nl0 -Pattern "host|hand|request|ends|engine" | Select-Object -Last 20 | ForEach-Object { $_.Line }; "-----" } }
           $done = $false
           for ($i = 0; $i -lt 450; $i++) {
             Start-Sleep -Seconds 2
             if (Test-Path "shots\tour\done.txt") { $done = $true; break }
-            if (-not (Get-Process RallyCoachWindow -ErrorAction SilentlyContinue)) { "the native window closed during the tour"; break }
+            if (-not (WinProc)) { "the native window closed during the tour"; break }
           }
           Shot "screen-at-end"
           "tour finished: $done"
@@ -157,7 +165,7 @@ jobs:
           using System; using System.Runtime.InteropServices;
           public class Wm { [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr h, int m, IntPtr w, IntPtr l); }
           "@
-          $w1 = Get-Process RallyCoachWindow -ErrorAction SilentlyContinue | Select-Object -First 1
+          $w1 = WinProc
           if ($w1 -and $w1.MainWindowHandle -ne 0) {
             [Wm]::PostMessage($w1.MainWindowHandle, 0x0010, [IntPtr]::Zero, [IntPtr]::Zero) | Out-Null
             Start-Sleep -Seconds 3
@@ -172,7 +180,7 @@ jobs:
           # Quit from the tray must close the native window too
           Start-Process "$dir\python\pythonw.exe" -ArgumentList "-m", "rxcoach", "quit" -WorkingDirectory $dir -Wait
           Start-Sleep -Seconds 5
-          $left = Get-Process RallyCoachWindow -ErrorAction SilentlyContinue
+          $left = WinProc
           "native window still open after Quit: $([bool]$left)"
           if ($left) { Stop-Process -Id $left.Id -Force }
           if (-not $done) { throw "the tour did not finish" }
