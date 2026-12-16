@@ -1,0 +1,79 @@
+# Rally Coach's Windows test of one test setup. The setup, the test and the
+# made-up data are fetched from the private source repository with a
+# read-only key (secret SOURCE_READ_TOKEN). When every check passes, the
+# setup is put up here as a pre-release, so it can be installed for testing.
+# The log shows only check lines; nothing is uploaded but the setup.
+# Started by a new version in windows-test/version.txt on the test branch,
+# or by hand with the version.
+name: Windows test
+
+on:
+  push:
+    branches: [claude/project-thread-hmfhsk]
+    paths: ["windows-test/version.txt"]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Test setup version, for example 1.8.0-beta6"
+        required: true
+
+permissions:
+  contents: write
+
+jobs:
+  test:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: windows-test
+
+      - name: Fetch the setup and the test
+        shell: pwsh
+        env:
+          SOURCE_READ_TOKEN: ${{ secrets.SOURCE_READ_TOKEN }}
+          INPUT_VERSION: ${{ inputs.version }}
+        run: |
+          $env:VER = if ($env:INPUT_VERSION) { $env:INPUT_VERSION } else { (Get-Content windows-test/version.txt -TotalCount 1).Trim() }
+          "VER=$env:VER" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
+          if ($env:VER -notmatch '^\d+\.\d+\.\d+(-beta\d+)?$') { throw "not a version: $env:VER" }
+          if (-not $env:SOURCE_READ_TOKEN) { throw "the secret SOURCE_READ_TOKEN is not set" }
+          $t = "$env:RUNNER_TEMP\rc"; New-Item -ItemType Directory -Force $t | Out-Null
+          $h = @{ Authorization = "Bearer $env:SOURCE_READ_TOKEN"; Accept = "application/vnd.github.raw"; "X-GitHub-Api-Version" = "2022-11-28" }
+          $api = "https://api.github.com/repos/GSkinny/rally-coach-source/contents"
+          $ref = "?ref=claude/project-thread-hmfhsk"
+          $setup = "Rally Coach Setup $env:VER.exe"
+          Invoke-WebRequest "$api/test-setups/$([uri]::EscapeDataString($setup))$ref" -Headers $h -OutFile "$t\$setup" -UseBasicParsing
+          Invoke-WebRequest "$api/tests/windows/window-test.ps1$ref" -Headers $h -OutFile "$t\window-test.ps1" -UseBasicParsing
+          Invoke-WebRequest "$api/tests/windows/demo-data.zip$ref" -Headers $h -OutFile "$t\demo-data.zip" -UseBasicParsing
+          "setup: $((Get-Item "$t\$setup").Length) bytes"
+
+      - name: Test
+        timeout-minutes: 35
+        shell: pwsh
+        run: |
+          $t = "$env:RUNNER_TEMP\rc"
+          & "$t\window-test.ps1" -Setup "$t\Rally Coach Setup $env:VER.exe" -DemoZip "$t\demo-data.zip"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+
+      - name: Put the setup up as a pre-release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $t = "$env:RUNNER_TEMP\rc"
+          Copy-Item "$t\Rally Coach Setup $env:VER.exe" "$t\Rally-Coach-Setup-$env:VER.exe"
+          # a setup rebuilt under the same version replaces its earlier test build
+          $PSNativeCommandUseErrorActionPreference = $false
+          gh release view "test-$env:VER" --repo "$env:GITHUB_REPOSITORY" *> $null
+          if ($LASTEXITCODE -eq 0) { gh release delete "test-$env:VER" --repo "$env:GITHUB_REPOSITORY" --cleanup-tag --yes }
+          $global:LASTEXITCODE = 0
+          gh release create "test-$env:VER" "$t\Rally-Coach-Setup-$env:VER.exe" --repo "$env:GITHUB_REPOSITORY" `
+            --prerelease --latest=false --title "Rally Coach $env:VER (test build)" `
+            --notes "A test build for Rally Coach's own checks. Not a release."
+
+      - name: Tidy up
+        if: always()
+        shell: pwsh
+        run: Remove-Item -Recurse -Force "$env:RUNNER_TEMP\rc" -ErrorAction SilentlyContinue
