@@ -1,0 +1,29 @@
+Rally Coach
+Copyright (c) 2026 RxDreamer. All rights reserved.
+
+Rally Coach, its program files, pages, pictures, sounds and documents are
+the property of RxDreamer.
+
+You may:
+  - install and use Rally Coach on your own computers, for yourself;
+  - share the unchanged setup file from the official Rally Coach release
+    page (github.com/GSkinny/rally-coach).
+
+You may not, without written permission from RxDreamer:
+  - copy, sell, rent or give away Rally Coach or any part of it in any
+    other way;
+  - change it, take it apart, decompile or reverse engineer it, or make
+    other programs from it or from parts of it;
+  - remove or change this notice or the RxDreamer name and branding.
+
+Rally Coach is given as it is, with no promise of any kind. RxDreamer is
+not responsible for any loss or damage from using it, including to your
+game saves, settings or equipment.
+
+Rally Coach is not made by, connected with or approved by the makers of
+Assetto Corsa Rally, MOZA, or any other company whose products it works
+with. Their names belong to their owners.
+
+Rally Coach includes open-source parts (Python, NumPy, Pillow, PyArrow,
+pystray, segno, certifi, six, websocket-client, Oodle decompression from
+ooz). They keep their own licences.
