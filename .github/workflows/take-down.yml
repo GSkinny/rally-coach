@@ -1,0 +1,40 @@
+# Takes Rally Coach's test builds down once they are installed (RxDreamer's
+# pick rv180_testpage, 18 Dec 2026): each version listed in
+# windows-test/installed.txt loses its test pre-release and its tag here.
+# Nothing else is touched; the private copy of each setup stays private.
+name: Take installed test builds down
+
+on:
+  push:
+    branches: [claude/project-thread-hmfhsk]
+    paths: ["windows-test/installed.txt"]
+
+permissions:
+  contents: write
+
+jobs:
+  take-down:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: windows-test
+
+      - name: Delete the test pre-releases of installed versions
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          while IFS= read -r v || [ -n "$v" ]; do
+            v="$(echo "$v" | tr -d '\r' | xargs)"
+            [ -z "$v" ] && continue
+            if ! echo "$v" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+(-beta[0-9]+)?$'; then
+              echo "not a version: $v"; exit 1
+            fi
+            if gh release view "test-$v" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
+              gh release delete "test-$v" --repo "$GITHUB_REPOSITORY" --cleanup-tag --yes
+              echo "taken down: test-$v"
+            else
+              echo "already gone: test-$v"
+            fi
+          done < windows-test/installed.txt
